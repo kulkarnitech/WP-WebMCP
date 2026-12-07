@@ -275,6 +275,7 @@ final class WooCommerce {
             if (trim($idempotency_key) === '') {
                 return self::error_response(new WP_Error('webmcp_checkout_idempotency_required', 'An idempotency key is required to create an order.', ['status' => 400]));
             }
+            $input['idempotency_key'] = $idempotency_key;
             $posted = [];
             $validation = self::prepare_checkout($input, 'woo_checkout_create', true, $posted);
             if ($validation instanceof WP_Error) return self::error_response($validation);
@@ -395,7 +396,8 @@ final class WooCommerce {
         ];
         if ($include_payment) {
             $schema['properties']['payment_method'] = ['type' => 'string', 'minLength' => 1, 'maxLength' => 100];
-            $schema['required'] = ['payment_method'];
+            $schema['properties']['idempotency_key']['minLength'] = 1;
+            $schema['required'] = ['payment_method', 'idempotency_key'];
         }
         return $schema;
     }
