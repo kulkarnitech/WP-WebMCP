@@ -462,6 +462,85 @@ if (class_exists('WP_UnitTestCase')) {
             }
         }
 
+        public function test_checkout_create_copies_billing_address_to_shipping(): void {
+            if (!class_exists('WooCommerce') || !class_exists('WC_Product_Simple')) {
+                $this->markTestSkipped('WooCommerce is not active in the integration test environment.');
+            }
+
+            $response = $this->checkout_create_with_us_shipping_zone('US', 'CA', '94103');
+
+            $this->assertSame(201, $response->get_status(), wp_json_encode($response->get_data()));
+            $order = wc_get_order($response->get_data()['order_id']);
+            $this->assertSame('1 Test Street', $order->get_shipping_address_1());
+            $this->assertSame('US', $order->get_shipping_country());
+            $this->assertCount(1, $order->get_shipping_methods());
+        }
+
+        public function test_checkout_create_refuses_address_without_shipping_method(): void {
+            if (!class_exists('WooCommerce') || !class_exists('WC_Product_Simple')) {
+                $this->markTestSkipped('WooCommerce is not active in the integration test environment.');
+            }
+
+            $before = count(wc_get_orders(['limit' => -1, 'return' => 'ids']));
+            $response = $this->checkout_create_with_us_shipping_zone('GB', 'London', 'SW1A 1AA');
+
+            $this->assertSame(400, $response->get_status(), wp_json_encode($response->get_data()));
+            $this->assertSame('webmcp_checkout_rejected', $response->get_data()['code']);
+            $this->assertCount($before, wc_get_orders(['limit' => -1, 'return' => 'ids']));
+        }
+
+        /**
+         * Create a guest order for one shippable product in a store whose only
+         * shipping zone covers the United States.
+         */
+        private function checkout_create_with_us_shipping_zone(string $country, string $state, string $postcode): WP_REST_Response {
+            $product = new WC_Product_Simple();
+            $product->set_name('WebMCP shippable product');
+            $product->set_status('publish');
+            $product->set_catalog_visibility('visible');
+            $product->set_regular_price('20');
+            $product->save();
+
+            $zone = new WC_Shipping_Zone();
+            $zone->set_zone_name('WebMCP United States');
+            $zone->add_location('US', 'country');
+            $zone->save();
+            $instance_id = $zone->add_shipping_method('flat_rate');
+            update_option('woocommerce_flat_rate_' . $instance_id . '_settings', ['enabled' => 'yes', 'title' => 'Flat rate', 'cost' => '15', 'tax_status' => 'none']);
+            WC_Cache_Helper::get_transient_version('shipping', true);
+
+            $previous_cheque = get_option('woocommerce_cheque_settings');
+            update_option('woocommerce_cheque_settings', ['enabled' => 'yes']);
+            WC()->payment_gateways()->init();
+
+            try {
+                wc_load_cart();
+                WC()->cart->empty_cart();
+                WC()->session->set('chosen_shipping_methods', ['flat_rate:' . $instance_id]);
+                WC()->cart->add_to_cart($product->get_id(), 1);
+
+                $request = new WP_REST_Request('POST', '/webmcp/v1/checkout/create');
+                $request->set_param('payment_method', 'cheque');
+                $request->set_param('idempotency_key', 'webmcp-test-' . $country);
+                $request->set_param('billing', [
+                    'first_name' => 'Test', 'last_name' => 'Buyer', 'address_1' => '1 Test Street', 'city' => 'Testville',
+                    'state' => $state, 'postcode' => $postcode, 'country' => $country, 'email' => 'buyer@example.org', 'phone' => '5555555555',
+                ]);
+
+                return \WebMCP_Layer\WooCommerce::checkout_create($request);
+            } finally {
+                if (function_exists('wc_clear_notices')) {
+                    wc_clear_notices();
+                }
+                WC()->cart->empty_cart();
+                WC()->session->set('order_awaiting_payment', null);
+                update_option('woocommerce_cheque_settings', $previous_cheque);
+                WC()->payment_gateways()->init();
+                $zone->delete();
+                wp_delete_post($product->get_id(), true);
+            }
+        }
+
         public function test_discovery_headers_are_omitted_when_disabled(): void {
             $previous = get_option(\WebMCP_Layer\Admin::OPTION_KEY, []);
             update_option(\WebMCP_Layer\Admin::OPTION_KEY, array_merge((array) $previous, ['enabled' => 0]));
