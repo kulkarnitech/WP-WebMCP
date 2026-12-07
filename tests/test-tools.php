@@ -320,6 +320,39 @@ if (class_exists('WP_UnitTestCase')) {
             }
         }
 
+        public function test_cart_view_returns_raw_numeric_total(): void {
+            if (!class_exists('WooCommerce') || !class_exists('WC_Product_Simple')) {
+                $this->markTestSkipped('WooCommerce is not active in the integration test environment.');
+            }
+
+            $product = new WC_Product_Simple();
+            $product->set_name('WebMCP cart total product');
+            $product->set_status('publish');
+            $product->set_catalog_visibility('visible');
+            $product->set_regular_price('10');
+            $product->save();
+
+            try {
+                wc_load_cart();
+                WC()->cart->empty_cart();
+                WC()->cart->add_to_cart($product->get_id(), 2);
+                WC()->cart->calculate_totals();
+
+                $response = \WebMCP_Layer\REST::cart_view(new WP_REST_Request('GET', '/webmcp/v1/cart'));
+                $total = $response->get_data()['totals']['total'];
+
+                $this->assertStringNotContainsString('<', $total);
+                $this->assertTrue(is_numeric($total), 'totals.total should be numeric, got: ' . $total);
+                $this->assertEquals(20, (float) $total);
+            } finally {
+                if (function_exists('wc_clear_notices')) {
+                    wc_clear_notices();
+                }
+                WC()->cart->empty_cart();
+                wp_delete_post($product->get_id(), true);
+            }
+        }
+
         public function test_cart_add_honors_woocommerce_validation_filters(): void {
             if (!class_exists('WooCommerce') || !class_exists('WC_Product_Simple')) {
                 $this->markTestSkipped('WooCommerce is not active in the integration test environment.');
