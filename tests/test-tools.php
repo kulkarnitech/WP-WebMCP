@@ -255,6 +255,30 @@ if (class_exists('WP_UnitTestCase')) {
             $this->assertTrue($previous);
         }
 
+        public function test_site_search_without_type_returns_posts_and_pages(): void {
+            $post_id = self::factory()->post->create([
+                'post_status' => 'publish',
+                'post_title'  => 'webmcp-default-type-test post',
+            ]);
+            $page_id = self::factory()->post->create([
+                'post_type'   => 'page',
+                'post_status' => 'publish',
+                'post_title'  => 'webmcp-default-type-test page',
+            ]);
+
+            $request = new WP_REST_Request('GET', '/webmcp/v1/search');
+            $request->set_param('q', 'webmcp-default-type-test');
+            $ids = array_map('absint', array_column(\WebMCP_Layer\REST::search($request)->get_data()['results'], 'id'));
+
+            $this->assertContains($post_id, $ids);
+            $this->assertContains($page_id, $ids);
+
+            $request->set_param('type', 'page');
+            $ids = array_map('absint', array_column(\WebMCP_Layer\REST::search($request)->get_data()['results'], 'id'));
+
+            $this->assertSame([$page_id], $ids);
+        }
+
         public function test_generic_product_search_uses_visible_woocommerce_products(): void {
             if (!class_exists('WooCommerce') || !function_exists('wc_get_products') || !class_exists('WC_Product_Simple')) {
                 $this->markTestSkipped('WooCommerce is not active in the integration test environment.');

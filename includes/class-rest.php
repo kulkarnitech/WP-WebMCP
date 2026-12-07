@@ -499,7 +499,7 @@ final class REST {
      */
     public static function search(WP_REST_Request $req): WP_REST_Response {
         $q    = mb_substr(sanitize_text_field((string) $req->get_param('q')), 0, 200);
-        $type = sanitize_key((string) ($req->get_param('type') ?: 'post'));
+        $type = sanitize_key((string) ($req->get_param('type') ?: ''));
 
         if ($type === 'product' && class_exists('WooCommerce') && function_exists('wc_get_products')) {
             $products = wc_get_products([
