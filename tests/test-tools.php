@@ -287,6 +287,49 @@ if (class_exists('WP_UnitTestCase')) {
             }
         }
 
+        public function test_product_get_hides_descriptions_of_password_protected_products(): void {
+            if (!class_exists('WooCommerce') || !class_exists('WC_Product_Simple')) {
+                $this->markTestSkipped('WooCommerce is not active in the integration test environment.');
+            }
+
+            $protected = new WC_Product_Simple();
+            $protected->set_name('WebMCP protected product');
+            $protected->set_status('publish');
+            $protected->set_post_password('secret');
+            $protected->set_description('SECRET-DESCRIPTION');
+            $protected->set_short_description('SECRET-SHORT');
+            $protected->save();
+
+            $open = new WC_Product_Simple();
+            $open->set_name('WebMCP open product');
+            $open->set_status('publish');
+            $open->set_description('PUBLIC-DESCRIPTION');
+            $open->set_short_description('PUBLIC-SHORT');
+            $open->save();
+
+            wp_set_current_user(0);
+            try {
+                $request = new WP_REST_Request('GET', '/webmcp/v1/products/get');
+                $request->set_param('product_id', $protected->get_id());
+                $response = \WebMCP_Layer\WooCommerce::product_get($request);
+                $data = $response->get_data();
+
+                $this->assertSame(200, $response->get_status());
+                $this->assertSame('', $data['description']);
+                $this->assertSame('', $data['short_description']);
+                $this->assertStringNotContainsString('SECRET-', wp_json_encode($data));
+
+                $request->set_param('product_id', $open->get_id());
+                $data = \WebMCP_Layer\WooCommerce::product_get($request)->get_data();
+
+                $this->assertSame('PUBLIC-DESCRIPTION', $data['description']);
+                $this->assertSame('PUBLIC-SHORT', $data['short_description']);
+            } finally {
+                wp_delete_post($protected->get_id(), true);
+                wp_delete_post($open->get_id(), true);
+            }
+        }
+
         public function test_cart_add_rejects_quantity_outside_supported_range(): void {
             if (!class_exists('WooCommerce') || !class_exists('WC_Product_Simple')) {
                 $this->markTestSkipped('WooCommerce is not active in the integration test environment.');

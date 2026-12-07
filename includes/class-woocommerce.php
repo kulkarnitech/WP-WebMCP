@@ -206,7 +206,12 @@ final class WooCommerce {
     public static function product_get(WP_REST_Request $request): WP_REST_Response {
         $product = function_exists('wc_get_product') ? wc_get_product(absint($request->get_param('product_id'))) : false;
         if (!$product instanceof \WC_Product || !$product->is_visible()) return new WP_REST_Response(['error' => 'Product not found'], 404);
-        return new WP_REST_Response(self::details($product), 200);
+        $data = self::details($product);
+        if (post_password_required($product->get_id())) {
+            $data['description'] = '';
+            $data['short_description'] = '';
+        }
+        return new WP_REST_Response($data, 200);
     }
 
     public static function product_categories(WP_REST_Request $request): WP_REST_Response {
