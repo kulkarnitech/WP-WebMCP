@@ -295,8 +295,11 @@ final class Admin {
         $input = is_array($input) ? $input : [];
         $existing = get_option(self::OPTION_KEY, []);
         $existing = is_array($existing) ? $existing : [];
-        $value = static function (string $key, $default) use ($input, $existing) {
+        // A settings-form save omits unticked checkboxes, so treat them as off.
+        $form = !empty($input['_form']);
+        $value = static function (string $key, $default) use ($input, $existing, $form) {
             if (array_key_exists($key, $input)) return $input[$key];
+            if ($form && ($key === 'enabled' || strpos($key, 'tool_') === 0 || in_array($key, ['rate_limit_enabled', 'rate_limit_global_enabled'], true))) return 0;
             return array_key_exists($key, $existing) ? $existing[$key] : $default;
         };
 
@@ -578,6 +581,7 @@ final class Admin {
         echo '<hr />';
         echo '<form method="post" action="options.php">';
         settings_fields(self::PAGE_SLUG);
+        echo '<input type="hidden" name="' . esc_attr(self::OPTION_KEY) . '[_form]" value="1" />';
 
         // Render all sections (Main + Tools + Access + Rate limit)
         do_settings_sections(self::PAGE_SLUG);

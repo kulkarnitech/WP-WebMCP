@@ -104,6 +104,35 @@ if (class_exists('WP_UnitTestCase')) {
             $this->assertSame('publish_posts', $sanitized['cap_bp_activity_create']);
         }
 
+        public function test_settings_form_save_turns_off_unticked_checkboxes(): void {
+            $previous = get_option(\WebMCP_Layer\Admin::OPTION_KEY, []);
+            \WebMCP_Layer\Admin::settings();
+            update_option(\WebMCP_Layer\Admin::OPTION_KEY, \WebMCP_Layer\Admin::sanitize([
+                'enabled'            => 1,
+                'tool_site_search'   => 1,
+                'rate_limit_enabled' => 1,
+            ]));
+
+            update_option(\WebMCP_Layer\Admin::OPTION_KEY, [
+                '_form'              => '1',
+                'rate_limit_enabled' => '1',
+                'cap_site_search'    => '',
+            ]);
+            $saved = get_option(\WebMCP_Layer\Admin::OPTION_KEY);
+
+            update_option(\WebMCP_Layer\Admin::OPTION_KEY, ['tool_site_get_post' => 0]);
+            $partial = get_option(\WebMCP_Layer\Admin::OPTION_KEY);
+
+            update_option(\WebMCP_Layer\Admin::OPTION_KEY, $previous);
+            $this->assertSame(0, $saved['enabled']);
+            $this->assertSame(0, $saved['tool_site_search']);
+            $this->assertSame(1, $saved['rate_limit_enabled']);
+            $this->assertArrayNotHasKey('_form', $saved);
+            $this->assertSame(0, $partial['enabled']);
+            $this->assertSame(0, $partial['tool_site_get_post']);
+            $this->assertSame(1, $partial['rate_limit_enabled']);
+        }
+
         public function test_activation_seeds_sanitized_defaults(): void {
             $previous = get_option(\WebMCP_Layer\Admin::OPTION_KEY, null);
             delete_option(\WebMCP_Layer\Admin::OPTION_KEY);
