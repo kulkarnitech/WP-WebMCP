@@ -32,6 +32,7 @@ if (class_exists('WP_UnitTestCase')) {
             $error = '';
             $this->assertTrue(\WebMCP_Layer\Tools::validate_input('woo_checkout_create', [
                 'payment_method' => 'cod',
+                'idempotency_key' => 'bounded-address',
                 'billing' => [
                     'first_name' => 'Test',
                     'last_name' => 'Customer',
@@ -39,6 +40,33 @@ if (class_exists('WP_UnitTestCase')) {
                     'email' => 'test@example.com',
                 ],
             ], $error), $error);
+        }
+
+        public function test_checkout_create_schema_requires_idempotency_key(): void {
+            if (!class_exists('WooCommerce')) $this->markTestSkipped('WooCommerce is not active in the integration test environment.');
+            $create = \WebMCP_Layer\Tools::get('woo_checkout_create')['inputSchema'];
+            $preview = \WebMCP_Layer\Tools::get('woo_checkout_preview')['inputSchema'];
+
+            $this->assertContains('idempotency_key', $create['required']);
+            $this->assertSame(1, $create['properties']['idempotency_key']['minLength']);
+            $this->assertNotContains('idempotency_key', $preview['required']);
+        }
+
+        public function test_checkout_create_accepts_idempotency_key_from_header(): void {
+            if (!class_exists('WooCommerce')) $this->markTestSkipped('WooCommerce is not active in the integration test environment.');
+            wc_load_cart();
+            WC()->cart->empty_cart();
+
+            // The browser bridge moves idempotency_key out of the JSON body
+            // and into this header, so schema validation must still pass.
+            $request = new WP_REST_Request('POST', '/webmcp/v1/checkout/create');
+            $request->set_header('Content-Type', 'application/json');
+            $request->set_header('X-WebMCP-Idempotency-Key', 'pr6-header-only');
+            $request->set_body(wp_json_encode(['payment_method' => 'cod']));
+
+            $response = \WebMCP_Layer\WooCommerce::checkout_create($request);
+
+            $this->assertSame('webmcp_checkout_empty_cart', $response->get_data()['code']);
         }
 
         public function test_password_protected_published_post_is_not_exposed(): void {
