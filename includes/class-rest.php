@@ -602,9 +602,11 @@ final class REST {
         }
 
         $totals = [];
-        foreach (['get_cart_contents_total' => 'contents', 'get_shipping_total' => 'shipping', 'get_total_tax' => 'tax', 'get_total' => 'total'] as $method => $key) {
+        foreach (['get_cart_contents_total' => 'contents', 'get_shipping_total' => 'shipping', 'get_total_tax' => 'tax'] as $method => $key) {
             if (method_exists(WC()->cart, $method)) $totals[$key] = (string) WC()->cart->{$method}();
         }
+        // get_total() defaults to the 'view' context, which returns wc_price() HTML.
+        if (method_exists(WC()->cart, 'get_total')) $totals['total'] = (string) WC()->cart->get_total('edit');
         if (function_exists('get_woocommerce_currency')) $totals['currency'] = sanitize_text_field((string) get_woocommerce_currency());
 
         return new WP_REST_Response(['items' => $items, 'item_count' => count($items), 'totals' => $totals], 200);
