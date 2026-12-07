@@ -270,10 +270,10 @@ final class WooCommerce {
             if (trim($idempotency_key) === '') {
                 return self::error_response(new WP_Error('webmcp_checkout_idempotency_required', 'An idempotency key is required to create an order.', ['status' => 400]));
             }
-            $validation = self::prepare_checkout($input, 'woo_checkout_create', true);
+            $posted = [];
+            $validation = self::prepare_checkout($input, 'woo_checkout_create', true, $posted);
             if ($validation instanceof WP_Error) return self::error_response($validation);
 
-            $posted = self::checkout_data($input, true);
             $payment_method = (string) ($posted['payment_method'] ?? '');
             $gateways = WC()->payment_gateways && method_exists(WC()->payment_gateways, 'get_available_payment_gateways')
                 ? WC()->payment_gateways->get_available_payment_gateways()
@@ -281,6 +281,9 @@ final class WooCommerce {
             if ($payment_method === '' || !isset($gateways[$payment_method])) {
                 return self::error_response(new WP_Error('webmcp_checkout_payment_method', 'The selected payment method is unavailable.', ['status' => 400]));
             }
+
+            $validation = self::validate_order($posted);
+            if ($validation instanceof WP_Error) return self::error_response($validation);
 
             try {
                 $order_id = WC()->checkout()->create_order($posted);
@@ -410,7 +413,7 @@ final class WooCommerce {
      * payload. This deliberately avoids WC_Checkout::process_checkout(),
      * which expects browser POST globals and may redirect or process payment.
      */
-    private static function prepare_checkout(array $input, string $tool, bool $require_payment) {
+    private static function prepare_checkout(array $input, string $tool, bool $require_payment, array &$data = []) {
         $error = '';
         if (!Tools::validate_input($tool, $input, $error)) {
             return new WP_Error('webmcp_invalid_input', $error ?: 'Invalid checkout input.', ['status' => 400]);
@@ -440,6 +443,40 @@ final class WooCommerce {
             return new WP_Error('webmcp_checkout_customer', 'The checkout address could not be applied.', ['status' => 400]);
         }
 
+        return true;
+    }
+
+    /**
+     * Run the checks WC_Checkout::process_checkout() runs before it creates
+     * an order: cart items and coupons, a valid rate for every shipping
+     * package, and the checkout validation hooks other plugins rely on.
+     */
+    private static function validate_order(array $data) {
+        do_action('woocommerce_checkout_process');
+
+        $errors = new WP_Error();
+        WC()->checkout()->check_cart_items();
+
+        if (WC()->cart->needs_shipping()) {
+            $chosen_methods = WC()->session ? WC()->session->get('chosen_shipping_methods') : [];
+            foreach (WC()->shipping()->get_packages() as $i => $package) {
+                if (!isset($chosen_methods[$i], $package['rates'][$chosen_methods[$i]])) {
+                    $errors->add('shipping', 'No shipping method is available for this address.');
+                }
+            }
+        }
+
+        do_action('woocommerce_after_checkout_validation', $data, $errors);
+
+        $messages = $errors->get_error_messages();
+        foreach (wc_get_notices('error') as $notice) {
+            $messages[] = is_array($notice) ? (string) ($notice['notice'] ?? '') : (string) $notice;
+        }
+        wc_clear_notices();
+
+        if ($messages) {
+            return new WP_Error('webmcp_checkout_rejected', implode(' ', array_map('wp_strip_all_tags', $messages)), ['status' => 400]);
+        }
         return true;
     }
 
@@ -556,12 +593,11 @@ final class WooCommerce {
         }
 
         if (empty($data['ship_to_different_address'])) {
+            // Ship to the whole billing address, as WC_Checkout::get_posted_data()
+            // does, rather than mixing it with the stored shipping address.
             foreach (self::address_field_keys() as $field) {
-                $billing_key = 'billing_' . $field;
-                $shipping_key = 'shipping_' . $field;
-                if (!array_key_exists($shipping_key, $data) && array_key_exists($billing_key, $data)) {
-                    $data[$shipping_key] = $data[$billing_key];
-                }
+                if ($field === 'email') continue;
+                $data['shipping_' . $field] = (string) ($data['billing_' . $field] ?? '');
             }
         }
     }
